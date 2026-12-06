@@ -1,0 +1,30 @@
+services:
+  n8n:
+    image: n8nio/n8n:2.50.7
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-UTC}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      LENDLOOP_HMAC_SECRET: ${LENDLOOP_HMAC_SECRET:?set LENDLOOP_HMAC_SECRET in .env}
+      CONVEX_SITE_URL: ${CONVEX_SITE_URL:?set CONVEX_SITE_URL in .env}
+      NOTIFY_MODE: ${NOTIFY_MODE:-log}
+      NOTIFY_FROM_EMAIL: ${NOTIFY_FROM_EMAIL:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      N8N_LOG_LEVEL: info
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: 168
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

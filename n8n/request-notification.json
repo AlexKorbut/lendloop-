@@ -1,0 +1,377 @@
+{
+  "id": "22222222-2222-4222-8222-222222222201",
+  "name": "LendLoop Request Notification",
+  "nodes": [
+    {
+      "id": "22222222-2222-4222-8222-000000000011",
+      "name": "Loan requested",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "33333333-3333-4333-8333-333333333301",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "loan-requested",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000002260300",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst MAX_SKEW_MS = 5 * 60 * 1000;\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nif (!secret) throw new Error(\"LENDLOOP_HMAC_SECRET is not set\");\nconst item = $input.first().json;\nconst headers = item.headers || {};\nconst timestamp = headers[\"x-lendloop-timestamp\"] || headers[\"X-LendLoop-Timestamp\"] || \"\";\nconst signature = headers[\"x-lendloop-signature\"] || headers[\"X-LendLoop-Signature\"] || \"\";\nconst payload = item.body ?? {};\nconst body = canonicalJson(payload);\nconst stamped = Number(timestamp);\nlet valid = false;\nlet reason = \"invalid_signature\";\nif (!timestamp || !signature) reason = \"missing_signature\";\nelse if (!Number.isFinite(stamped) || Math.abs(Date.now() - stamped) > MAX_SKEW_MS) reason = \"stale_timestamp\";\nelse {\n  const expected = sign(secret, String(timestamp), \"POST\", \"loan-requested\", body);\n  const provided = String(signature).trim().toLowerCase().replace(/^sha256=/, \"\");\n  valid = timingSafeEqualHex(expected, provided);\n  if (!valid) reason = \"invalid_signature\";\n}\nif (!valid) return [{ json: { valid: false, reason } }];\nconst due = payload.proposedDueDate ? new Date(payload.proposedDueDate).toISOString() : \"unspecified\";\nconst text = [\n  payload.borrowerName + \" asked to borrow \\\"\" + payload.itemName + \"\\\" (\" + payload.itemCategory + \").\",\n  \"Proposed due date: \" + due,\n  payload.note ? \"Note: \" + payload.note : \"\",\n  \"\",\n  \"Open LendLoop to approve or decline.\",\n].filter(Boolean).join(\"\\n\");\nreturn [{ json: { valid: true, duplicate: false, ...payload, text } }];\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0003if520300",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Signature valid?-cond",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-004res401480",
+      "name": "Reject signature",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        780,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.reason } }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000005780180",
+      "name": "Deduplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        180
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst data = $getWorkflowStaticData(\"global\");\nif (!data.seen) data.seen = {};\nconst item = $input.first().json;\nconst loanId = String(item.loanId || \"\");\nif (data.seen[loanId]) return [{ json: { ...item, duplicate: true } }];\ndata.seen[loanId] = Date.now();\nconst ids = Object.keys(data.seen);\nif (ids.length > 5000) {\n  ids.sort((a, b) => data.seen[a] - data.seen[b]).slice(0, ids.length - 4000).forEach((key) => delete data.seen[key]);\n}\nreturn [{ json: { ...item, duplicate: false } }];\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-006if1040180",
+      "name": "Already sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Already sent?-cond",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-007res200360",
+      "name": "Ack duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1300,
+        360
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, duplicate: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0008if130080",
+      "name": "Email mode?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1300,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Email mode?-cond",
+              "leftValue": "={{ $env.NOTIFY_MODE === \"email\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0009mail1560",
+      "name": "Email owner",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1560,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "smtp": {
+          "id": "lendloop-smtp",
+          "name": "LendLoop SMTP"
+        }
+      },
+      "parameters": {
+        "fromEmail": "={{ $env.NOTIFY_FROM_EMAIL }}",
+        "toEmail": "={{ $json.ownerEmail }}",
+        "subject": "={{ \"Borrow request: \" + $json.itemName }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000101560200",
+      "name": "Log notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item = $input.first().json;\nreturn [{ json: { channel: \"log\", to: item.ownerEmail, subject: \"Borrow request: \" + item.itemName, text: item.text } }];"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-011res200120",
+      "name": "Ack",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0000012note1",
+      "name": "How this workflow works",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        40
+      ],
+      "parameters": {
+        "width": 420,
+        "height": 220,
+        "content": "## Request notification\\n\\nConvex signs `timestamp.POST.loan-requested.<canonical json>`.\\nThis workflow checks the signature, drops replays of the same loan id, then emails or logs based on NOTIFY_MODE.\\n\\nWire the error workflow to LendLoop Error Handler after import."
+      }
+    }
+  ],
+  "connections": {
+    "Loan requested": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate": {
+      "main": [
+        [
+          {
+            "node": "Already sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already sent?": {
+      "main": [
+        [
+          {
+            "node": "Ack duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email mode?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email mode?": {
+      "main": [
+        [
+          {
+            "node": "Email owner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email owner": {
+      "main": [
+        [
+          {
+            "node": "Ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log notification": {
+      "main": [
+        [
+          {
+            "node": "Ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "errorWorkflow": "11111111-1111-4111-8111-111111111111"
+  },
+  "pinData": {},
+  "staticData": null
+}

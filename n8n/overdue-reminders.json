@@ -1,0 +1,1392 @@
+{
+  "id": "22222222-2222-4222-8222-222222222202",
+  "name": "LendLoop Overdue Reminders",
+  "nodes": [
+    {
+      "id": "22222222-2222-4222-8222-0000013sched",
+      "name": "Every day at 08:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000014240300",
+      "name": "Sign overdue fetch 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nif (!secret) throw new Error(\"LENDLOOP_HMAC_SECRET is not set\");\nconst base = String($env.CONVEX_SITE_URL || \"\").replace(/\\/$/, \"\");\nif (!base) throw new Error(\"CONVEX_SITE_URL is not set\");\nconst timestamp = Date.now().toString();\nconst path = \"/n8n/loans/overdue\";\nconst signature = sign(secret, timestamp, \"GET\", path, \"\");\nreturn [{ json: { url: base + path, timestamp, signature, attempt: 1 } }];\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-15http480300",
+      "name": "Fetch overdue 1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": false,
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0016ok720300",
+      "name": "Fetch ok 1?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Fetch ok 1?-low",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "Fetch ok 1?-high",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0017wait1720",
+      "name": "Wait 1s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        480
+      ],
+      "webhookId": "22222222-2222-4222-8222-000018wh1720",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000019960480",
+      "name": "Sign overdue fetch 2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        480
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nif (!secret) throw new Error(\"LENDLOOP_HMAC_SECRET is not set\");\nconst base = String($env.CONVEX_SITE_URL || \"\").replace(/\\/$/, \"\");\nif (!base) throw new Error(\"CONVEX_SITE_URL is not set\");\nconst timestamp = Date.now().toString();\nconst path = \"/n8n/loans/overdue\";\nconst signature = sign(secret, timestamp, \"GET\", path, \"\");\nreturn [{ json: { url: base + path, timestamp, signature, attempt: 2 } }];\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-20http120048",
+      "name": "Fetch overdue 2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        480
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": false,
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-021ok1440480",
+      "name": "Fetch ok 2?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Fetch ok 2?-low",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "Fetch ok 2?-high",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-022wait21440",
+      "name": "Wait 2s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        660
+      ],
+      "webhookId": "22222222-2222-4222-8222-00023wh21440",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000241680660",
+      "name": "Sign overdue fetch 3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        660
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nif (!secret) throw new Error(\"LENDLOOP_HMAC_SECRET is not set\");\nconst base = String($env.CONVEX_SITE_URL || \"\").replace(/\\/$/, \"\");\nif (!base) throw new Error(\"CONVEX_SITE_URL is not set\");\nconst timestamp = Date.now().toString();\nconst path = \"/n8n/loans/overdue\";\nconst signature = sign(secret, timestamp, \"GET\", path, \"\");\nreturn [{ json: { url: base + path, timestamp, signature, attempt: 3 } }];\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-25http192066",
+      "name": "Fetch overdue 3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        660
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": false,
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-026ok2160660",
+      "name": "Fetch ok 3?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        660
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Fetch ok 3?-low",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "Fetch ok 3?-high",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000272400820",
+      "name": "Give up on fetch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        820
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst status = $json.statusCode || \"no status\";\nthrow new Error(\"Convex overdue fetch failed (\" + status + \"): \" + JSON.stringify($json.body || $json));\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000281680200",
+      "name": "Expand loans",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\nconst payload = $json.body || {};\nconst loans = Array.isArray(payload.loans) ? payload.loans : [];\nreturn loans.map((loan) => ({ json: loan }));\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000291920200",
+      "name": "Compose notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "\nconst loan = $json;\nconst due = loan.dueDate ? new Date(loan.dueDate).toISOString() : \"unknown\";\nconst text = [\n  \"Hi \" + loan.ownerName + \",\",\n  \"\",\n  loan.borrowerName + ' still has \"' + loan.itemName + '\". It was due ' + due + \".\",\n  \"Mark it returned in LendLoop once you have it back.\",\n].join(\"\\n\");\nreturn { json: { ...loan, text } };\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-030if2160200",
+      "name": "Email reminder?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Email reminder?-cond",
+              "leftValue": "={{ $env.NOTIFY_MODE === \"email\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0031mail2400",
+      "name": "Email reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2400,
+        80
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "smtp": {
+          "id": "lendloop-smtp",
+          "name": "LendLoop SMTP"
+        }
+      },
+      "parameters": {
+        "fromEmail": "={{ $env.NOTIFY_FROM_EMAIL }}",
+        "toEmail": "={{ $(\"Compose notice\").item.json.ownerEmail }}",
+        "subject": "={{ \"Overdue: \" + $(\"Compose notice\").item.json.itemName }}",
+        "emailFormat": "text",
+        "text": "={{ $(\"Compose notice\").item.json.text }}"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000322400320",
+      "name": "Log reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const item = $(\"Compose notice\").item.json;\nreturn { json: { channel: \"log\", to: item.ownerEmail, text: item.text } };"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000332640200",
+      "name": "Prepare reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst loan = $(\"Compose notice\").item.json;\nconst base = String($env.CONVEX_SITE_URL || \"\").replace(/\\/$/, \"\");\nconst reminderSentAt = Date.now();\nconst payload = {\n  loanId: loan.loanId,\n  idempotencyKey: loan.idempotencyKey,\n  reminderSentAt,\n};\nreturn {\n  json: {\n    url: base + \"/n8n/loans/remind\",\n    body: canonicalJson(payload),\n    loanId: loan.loanId,\n    idempotencyKey: loan.idempotencyKey,\n    itemName: loan.itemName,\n    ownerEmail: loan.ownerEmail,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000342880200",
+      "name": "Sign write-back 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst prepared = $(\"Prepare reminder\").item.json;\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nconst timestamp = Date.now().toString();\nconst signature = sign(secret, timestamp, \"POST\", \"/n8n/loans/remind\", prepared.body);\nreturn { json: { ...prepared, timestamp, signature } };\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-35http312020",
+      "name": "Write back 1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-036ok3360200",
+      "name": "Write ok 1?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Write ok 1?-low",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "Write ok 1?-high",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-037wait13360",
+      "name": "Wait 1s before retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3360,
+        400
+      ],
+      "webhookId": "22222222-2222-4222-8222-00038wh13360",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000393600400",
+      "name": "Sign write-back 2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        400
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst prepared = $(\"Prepare reminder\").item.json;\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nconst timestamp = Date.now().toString();\nconst signature = sign(secret, timestamp, \"POST\", \"/n8n/loans/remind\", prepared.body);\nreturn { json: { ...prepared, timestamp, signature } };\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-40http384040",
+      "name": "Write back 2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3840,
+        400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-041ok4080400",
+      "name": "Write ok 2?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4080,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Write ok 2?-low",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "Write ok 2?-high",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-042wait24080",
+      "name": "Wait 2s before retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4080,
+        580
+      ],
+      "webhookId": "22222222-2222-4222-8222-00043wh24080",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000444320580",
+      "name": "Sign write-back 3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        580
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst prepared = $(\"Prepare reminder\").item.json;\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nconst timestamp = Date.now().toString();\nconst signature = sign(secret, timestamp, \"POST\", \"/n8n/loans/remind\", prepared.body);\nreturn { json: { ...prepared, timestamp, signature } };\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-45http456058",
+      "name": "Write back 3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4560,
+        580
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-046ok4800580",
+      "name": "Write ok 3?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4800,
+        580
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Write ok 3?-low",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "Write ok 3?-high",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-047wait44800",
+      "name": "Wait 4s before retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4800,
+        760
+      ],
+      "webhookId": "22222222-2222-4222-8222-00048wh44800",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 4,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000495040760",
+      "name": "Sign write-back 4",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5040,
+        760
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const crypto = require(\"crypto\");\nfunction canonicalJson(value) {\n  if (value === null) return \"null\";\n  const type = typeof value;\n  if (type === \"string\" || type === \"boolean\") return JSON.stringify(value);\n  if (type === \"number\") {\n    if (!Number.isFinite(value)) throw new Error(\"Non-finite number\");\n    return JSON.stringify(value);\n  }\n  if (Array.isArray(value)) {\n    return \"[\" + value.map((item) => canonicalJson(item)).join(\",\") + \"]\";\n  }\n  if (type === \"object\") {\n    const keys = Object.keys(value).sort();\n    return (\n      \"{\" +\n      keys.map((key) => JSON.stringify(key) + \":\" + canonicalJson(value[key])).join(\",\") +\n      \"}\"\n    );\n  }\n  throw new Error(\"Unsupported value: \" + type);\n}\nfunction sign(secret, timestamp, method, path, body) {\n  return crypto\n    .createHmac(\"sha256\", secret)\n    .update(timestamp + \".\" + method + \".\" + path + \".\" + body)\n    .digest(\"hex\");\n}\n\nfunction timingSafeEqualHex(a, b) {\n  const left = Buffer.from(String(a));\n  const right = Buffer.from(String(b));\n  if (left.length !== right.length) {\n    crypto.timingSafeEqual(left, left);\n    return false;\n  }\n  return crypto.timingSafeEqual(left, right);\n}\n\nconst prepared = $(\"Prepare reminder\").item.json;\nconst secret = $env.LENDLOOP_HMAC_SECRET;\nconst timestamp = Date.now().toString();\nconst signature = sign(secret, timestamp, \"POST\", \"/n8n/loans/remind\", prepared.body);\nreturn { json: { ...prepared, timestamp, signature } };\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-50http528076",
+      "name": "Write back 4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        760
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-051ok5520760",
+      "name": "Write ok 4?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5520,
+        760
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Write ok 4?-low",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "Write ok 4?-high",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000525760920",
+      "name": "Give up on write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        920
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "\nconst status = $json.statusCode || \"no status\";\nthrow new Error(\"Convex reminder write-back failed (\" + status + \"): \" + JSON.stringify($json.body || $json));\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-000535760200",
+      "name": "Record result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "\nreturn { json: { loanId: $(\"Prepare reminder\").item.json.loanId, statusCode: $json.statusCode, body: $json.body } };\n"
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-0000054note2",
+      "name": "Backoff",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        40
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 200,
+        "content": "## Daily overdue reminders\\n\\nGET /n8n/loans/overdue is signed and retried after 1s then 2s.\\nEach reminder is sent, then POSTed to /n8n/loans/remind with the idempotency key from Convex.\\nWrite-back retries wait 1s, 2s, then 4s and re-sign so the timestamp stays fresh.\\nA thrown error is handled by LendLoop Error Handler."
+      }
+    }
+  ],
+  "connections": {
+    "Every day at 08:00 UTC": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue fetch 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue fetch 1": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue 1": {
+      "main": [
+        [
+          {
+            "node": "Fetch ok 1?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch ok 1?": {
+      "main": [
+        [
+          {
+            "node": "Expand loans",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 1s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 1s": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue fetch 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue fetch 2": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue 2": {
+      "main": [
+        [
+          {
+            "node": "Fetch ok 2?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch ok 2?": {
+      "main": [
+        [
+          {
+            "node": "Expand loans",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 2s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2s": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue fetch 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue fetch 3": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue 3": {
+      "main": [
+        [
+          {
+            "node": "Fetch ok 3?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch ok 3?": {
+      "main": [
+        [
+          {
+            "node": "Expand loans",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Give up on fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand loans": {
+      "main": [
+        [
+          {
+            "node": "Compose notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose notice": {
+      "main": [
+        [
+          {
+            "node": "Email reminder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email reminder?": {
+      "main": [
+        [
+          {
+            "node": "Email reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email reminder": {
+      "main": [
+        [
+          {
+            "node": "Prepare reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log reminder": {
+      "main": [
+        [
+          {
+            "node": "Prepare reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare reminder": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back 1": {
+      "main": [
+        [
+          {
+            "node": "Write back 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write back 1": {
+      "main": [
+        [
+          {
+            "node": "Write ok 1?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write ok 1?": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 1s before retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 1s before retry": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back 2": {
+      "main": [
+        [
+          {
+            "node": "Write back 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write back 2": {
+      "main": [
+        [
+          {
+            "node": "Write ok 2?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write ok 2?": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 2s before retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2s before retry": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back 3": {
+      "main": [
+        [
+          {
+            "node": "Write back 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write back 3": {
+      "main": [
+        [
+          {
+            "node": "Write ok 3?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write ok 3?": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 4s before retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 4s before retry": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back 4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back 4": {
+      "main": [
+        [
+          {
+            "node": "Write back 4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write back 4": {
+      "main": [
+        [
+          {
+            "node": "Write ok 4?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write ok 4?": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Give up on write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "errorWorkflow": "11111111-1111-4111-8111-111111111111"
+  },
+  "pinData": {},
+  "staticData": null
+}
